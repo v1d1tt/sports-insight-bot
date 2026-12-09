@@ -25,7 +25,7 @@ export async function mockApi(page: Page, replies: SseStep[][] = []) {
   // Playwright runs the most recently added matching route first.
   await page.route('**/api/**', (route) => route.abort())
   await page.route('**/api/health', (route) =>
-    route.fulfill({ json: { status: 'ok', model: 'google/gemma-4-26b-a4b-it' } }),
+    route.fulfill({ json: { status: 'ok' } }),
   )
   await page.route('**/api/chat', (route) => {
     chatRequests.push(route.request().postDataJSON())

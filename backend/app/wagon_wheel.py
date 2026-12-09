@@ -8,7 +8,7 @@ sent by the page, and the model does not have to count.
 import math
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.fielding import STRIKER_Y
 
@@ -25,6 +25,8 @@ MAX_SHOTS = 300
 class Shot(BaseModel):
     """Where the ball went (Ground units, see restrictions.json) and its runs."""
 
+    model_config = ConfigDict(extra="forbid")
+
     x: Annotated[float, Field(ge=-1, le=1)]
     y: Annotated[float, Field(ge=-1, le=1)]
     runs: Literal[1, 2, 3, 4, 6]
@@ -37,6 +39,8 @@ class Shot(BaseModel):
 
 
 class WagonWheel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     batter_hand: Literal["right", "left"]
     shots: Annotated[list[Shot], Field(min_length=1, max_length=MAX_SHOTS)]
 

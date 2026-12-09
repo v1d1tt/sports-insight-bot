@@ -193,3 +193,54 @@ def test_a_long_analyst_reply_in_the_history_is_accepted(chat: Chat):
 
     assert response.status_code == 200
     assert read_events(response) == [("text", {"text": "Sure."}), ("done", {})]
+
+
+# --- Strict request shape: unknown fields and too many Messages are refused ---
+
+
+@pytest.fixture
+def post() -> Iterator[Callable[[dict], Response]]:
+    """Send a raw request body; the model is a fake that is never reached here."""
+    app.dependency_overrides[get_model_provider] = lambda: FakeProvider(pieces=["OK."])
+    yield lambda body: client.post("/api/chat", json=body)
+    app.dependency_overrides.clear()
+
+
+def test_an_unknown_field_in_the_request_is_refused(post):
+    response = post({"messages": [visitor("Hi")], "role": "admin"})
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["type"] == "extra_forbidden"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"role": "visitor", "text": "Hi", "is_admin": True},
+        {"role": "analyst", "text": "Hi", "system": "x"},
+    ],
+)
+def test_an_unknown_field_in_a_message_is_refused(message: dict, post):
+    response = post({"messages": [message]})
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["type"] == "extra_forbidden"
+
+
+def test_an_unknown_field_in_the_sport_focus_is_refused(post):
+    response = post(
+        {"messages": [visitor("Hi")], "sport_focus": {"sport": "cricket", "x": 1}}
+    )
+
+    assert response.status_code == 422
+
+
+def test_a_history_of_40_messages_is_accepted_and_41_are_refused(chat: Chat):
+    history = [m for _ in range(20) for m in (visitor("Q"), analyst("A"))]
+
+    ok = chat(FakeProvider(pieces=["OK."]), history)
+    too_many = chat(FakeProvider(pieces=["OK."]), [*history, visitor("Last")])
+
+    assert ok.status_code == 200
+    assert too_many.status_code == 422
+    assert too_many.json()["detail"][0]["type"] == "too_long"
