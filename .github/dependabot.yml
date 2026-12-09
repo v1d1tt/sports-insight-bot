@@ -1,0 +1,16 @@
+# Dependabot opens a pull request when a package has a new version or a
+# security fix. CI ("Lint and test") checks each one.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+  - package-ecosystem: uv
+    directory: /backend
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

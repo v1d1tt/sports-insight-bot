@@ -42,9 +42,9 @@ The old version (vanilla HTML/JS with a FastAPI server on Render, from January 2
 | Images | Attach, paste or drop up to 4 JPEG, PNG or WebP images per Message, with a preview and a Remove button for each. The browser shrinks each image to 1600 px on the long side (smaller if it is still over 700 KB) and keeps its real type, so a 14 MB phone photo goes out in under 1 MB. A note by the button says images go to the model provider. Images are saved with the Chat. In the prompt, text read from images is labelled as untrusted data. |
 | Sport focus | Pick cricket (default), football, basketball, tennis or Other, and optionally a team. Each Chat keeps its own Sport focus and sends it with every request; it changes how the Analyst frames its answers. Non-cricket sports get text answers only. |
 | Chats | Start a new Chat without a reload, see your Chats (titled from their first Message), open, rename and delete them. They live in your browser's IndexedDB, survive a reload, and no other Visitor can see them. |
-| API | `POST /api/chat` takes `messages` (each `{role, text, images?}`, an image is `{media_type, data}` in base64) `sport_focus` (`{sport, team}`) and an optional `board`: exactly one of `{field}` (the Field placement the Visitor asks about) or `{wheel}` (a Wagon wheel: `batter_hand` and `shots`), checked like a tool call, 422 if badly shaped, and streams server-sent events: `text`, at most one `field_placement` (`{field}`: a checked Field placement), then `done` or `error` (`code`, `message`, `retryable`). A request the input guard refuses gets one `error` or one `blocked` (`{reason}`) event and nothing else. `GET /api/health` returns `{"status": "ok", "model": "<model ID>"}`. The model ID comes from `OPENROUTER_MODEL` (default `google/gemma-4-26b-a4b-it`). |
+| API | `POST /api/chat` takes `messages` (each `{role, text, images?}`, an image is `{media_type, data}` in base64) `sport_focus` (`{sport, team}`) and an optional `board`: exactly one of `{field}` (the Field placement the Visitor asks about) or `{wheel}` (a Wagon wheel: `batter_hand` and `shots`), checked like a tool call, 422 if badly shaped or if it has an unknown field (at most 40 `messages`), and streams server-sent events: `text`, at most one `field_placement` (`{field}`: a checked Field placement), then `done` or `error` (`code`, `message`, `retryable`). A request the input guard refuses gets one `error` or one `blocked` (`{reason}`) event and nothing else. `GET /api/health` returns only `{"status": "ok"}`. `OPENROUTER_MODEL` sets the model (default `google/gemma-4-26b-a4b-it`). Every route is listed in [docs/security/endpoints.md](docs/security/endpoints.md). |
 | Robustness | Each flow is one explicit state machine with its transitions written above its type: the reply (`ReplyState`), the Chat list (loading, ready, failed), image prep, voice input (`VoiceState`), the Board drag and Wagon wheel Shot entry. A quick second Enter cannot send twice, a browser that cannot save a Chat ends in a clear message instead of a stuck "thinking" line, two quick pastes still keep the 4-image limit, and words heard after Send do not come back into the Message box. State diagrams: [docs/learning/09-quality-pass.md](docs/learning/09-quality-pass.md). |
-| CI | Every push and pull request runs ruff, pytest, svelte-check, Vitest and Playwright. `main` only accepts pull requests with a green check. |
+| CI | Every push and pull request runs ruff, pytest, pip-audit, npm audit, svelte-check, Vitest and Playwright. `main` only accepts pull requests with a green check. |
 
 ## Limits and safety
 
@@ -52,9 +52,11 @@ The model key is paid, so the app limits what one Visitor can spend and treats e
 
 | Part | What it does |
 |---|---|
-| Limits | Each request sends only the last 20 Messages (the server trims again), and only the newest Message with images carries them. The server refuses a Visitor Message over 2,000 characters, more than 4 images in a Message, an image over 1 MB and an image that is not the type it claims (each a clear `error` event, before any model call), and a body over 4.5 MB (HTTP 413, like Vercel; the page shows "This Message is too large to send"). On HTTP 429 from the Vercel firewall the page says "Limit reached … try again after HH:MM". |
-| Security | Two layers against prompt injection (details: [docs/learning/08-input-guard.md](docs/learning/08-input-guard.md)). **Layer 1, structure (always):** text in images is labelled as untrusted data in the prompt and in the system rules; the Analyst has only the Board tools, and the server checks every tool call before anything reaches the page. **Layer 2, the screen:** before the main model call, `openai/gpt-oss-safeguard-20b` checks the input against a written policy ([backend/app/injection_policy.md](backend/app/injection_policy.md)). To keep the cost low it runs only for Messages with images (the main model first copies out the text in them, because the screen model reads text only), Visitor Messages over 400 characters, and Messages that use words such as "instructions", "system prompt" or "you are now". A flagged request gets a `blocked` event: the page shows a polite reason and an **Edit Message** button, and takes the blocked Message out of the Chat so a follow-up does not send it again. If the screen fails (timeout, provider error, odd answer), the request fails closed with a retryable `screen_unavailable` error. |
-| Headers | Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (no camera or location; microphone for this site only) and a CSP that forbids framing the site (`frame-ancestors 'none'`). Set in `vercel.json`. |
+| Limits | Each request sends only the last 20 Messages (the server trims again), and only the newest Message with images carries them. The server refuses a Visitor Message over 2,000 characters, more than 4 images in a Message, an image over 1 MB and an image that is not the type it claims (each a clear `error` event, before any model call), and a body over 4.5 MB (HTTP 413, like Vercel; the page shows "This Message is too large to send"). On HTTP 429 from the Vercel firewall the page says "Limit reached … try again after HH:MM". **Daily cap:** after `DAILY_CHAT_LIMIT` chat requests on one UTC day (default 500) the API answers every chat with a `daily_limit_reached` `error` event until the next day. On Vercel (serverless) the count is kept in memory by each warm instance, so the cap is per instance: a best-effort brake on the model bill, not a global guarantee. |
+| Security | Two layers against prompt injection (details: [docs/learning/08-input-guard.md](docs/learning/08-input-guard.md)). **Layer 1, structure (always):** text in images is labelled as untrusted data in the prompt and in the system rules; the Analyst has only the Board tools, and the server checks every tool call before anything reaches the page. **Layer 2, the screen:** before the main model call, `openai/gpt-oss-safeguard-20b` checks the input against a written policy ([backend/app/injection_policy.md](backend/app/injection_policy.md)). To keep the cost low it runs only for Messages with images (the main model first copies out the text in them, because the screen model reads text only), Messages over 400 characters, and Messages that use words such as "instructions", "system prompt", "forget", "pretend", "reveal" or "you are now". This holds for every Message in the history, including earlier Analyst replies, because the page sends them back and a caller can forge one. A flagged request gets a `blocked` event: the page shows a polite reason and an **Edit Message** button, and takes the blocked Message out of the Chat so a follow-up does not send it again. If the screen fails (timeout, provider error, odd answer), the request fails closed with a retryable `screen_unavailable` error. |
+| Headers | Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (no camera or location; microphone for this site only) and a Content-Security-Policy: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'`, no framing, no plugins. Set in `vercel.json`. |
+| Markdown images | The Analyst's Markdown cannot show images (DOMPurify `FORBID_TAGS: ['img']`), so a reply cannot make the browser load a remote address. The Visitor's own attached images still show. |
+| Dependencies | CI runs `npm audit --audit-level=high` and `pip-audit` on every push, and Dependabot opens weekly pull requests for npm, uv and GitHub Actions. |
 
 Known limits: the Analyst can still invent details in images (the model test found this; the prompt tells it to say when it is unsure, and the Board never relies on image reading), and the screen model is a classifier, so a new kind of attack can get past it; the structure layer is the backstop.
 
@@ -143,6 +145,7 @@ frontend/                 Svelte 5 + Vite + TypeScript page (static build)
   e2e/                    Playwright tests (API mocked)
 backend/                  FastAPI API, served under /api
   app/main.py             routes (GET /api/health, POST /api/chat)
+  app/daily_cap.py        the daily cap on chat requests (per warm instance on Vercel)
   app/analyst.py          the Analyst: prompt, Sport focus, images, Board state, 20-Message history, the field tool loop (one repair), error messages
   app/wagon_wheel.py      the Wagon wheel: Shot checks, areas, totals by area for the prompt
   app/fielding/           Fielding restrictions: restrictions.json (the shared data) and the Python check + tool schema
@@ -155,7 +158,8 @@ backend/                  FastAPI API, served under /api
   app/config.py           settings from environment variables
   tests/                  pytest tests (fake model provider, no network); fielding_cases.json is the shared case table
 vercel.json               Vercel Services: /api/* goes to backend, all else to frontend; security headers
-.github/workflows/ci.yml  CI: lint and tests on every push and pull request
+.github/workflows/ci.yml  CI: lint, tests and package audits on every push and pull request
+.github/dependabot.yml    weekly dependency update pull requests (npm, uv, GitHub Actions)
 docs/                     PRD, ADRs, model test, learning notes, screenshots, demo video (docs/demo)
 ```
 
@@ -204,6 +208,7 @@ uv run pytest
 Web page (from `frontend/`):
 
 ```bash
+npm audit --audit-level=high         # known-vulnerability check
 npm run check                     # svelte-check and TypeScript
 npm test                          # Vitest component tests
 npx playwright install chromium   # once, downloads the test browser
@@ -218,6 +223,7 @@ Vercel builds from GitHub. Each pull request gets a preview URL, and `main` goes
 
 - `OPENROUTER_API_KEY`: the OpenRouter key.
 - `OPENROUTER_MODEL`: optional; without it the API uses `google/gemma-4-26b-a4b-it`.
+- `DAILY_CHAT_LIMIT`: optional; the most chat requests per UTC day. Without it the limit is 500. On Vercel it is per warm instance (see Limits and safety).
 
 ### Setup outside the code
 
@@ -243,6 +249,7 @@ Vercel builds from GitHub. Each pull request gets a preview URL, and `main` goes
 - **Plan:** [PRD](docs/PRD.md) ([issue #1](https://github.com/v1d1tt/sports-insight-bot/issues/1)), built in tickets #2 to #11, one pull request each.
 - **Domain terms:** [GLOSSARY.md](GLOSSARY.md) (Visitor, Analyst, Chat, Board, Field placement, Wagon wheel, ...).
 - **Decisions (ADRs):** [0001 Chats live only in the browser](docs/adr/0001-chats-live-only-in-the-browser.md) · [0002 Vercel for both the page and the API](docs/adr/0002-vercel-for-both-frontend-and-api.md) (and why not the usual default without a reason) · [0003 One shared source for the Fielding restrictions](docs/adr/0003-one-shared-source-for-fielding-restrictions.md)
+- **Security:** [endpoint table](docs/security/endpoints.md): every route, who may call it, its limits and the tests that prove them.
 - **Model choice:** [docs/model-eval](docs/model-eval/README.md): 6 models, 10 text questions, 5 images, 2 field-JSON tasks, graded by hand, with cost.
 - **Learning notes** (what each slice built, how the code flows, why each library, interview questions):
 
@@ -258,6 +265,7 @@ Vercel builds from GitHub. Each pull request gets a preview URL, and `main` goes
   | 08 | [Input guard and the injection screen](docs/learning/08-input-guard.md) |
   | 09 | [Quality pass: state machines, architecture, review](docs/learning/09-quality-pass.md) |
   | 10 | [Launch: README, demo video, old deploys](docs/learning/10-launch.md) |
+  | sec-01 | [Security audit fixes](docs/learning/sec-01-audit-fixes.md) |
 
 ## Author
 

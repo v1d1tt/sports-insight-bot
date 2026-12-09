@@ -4,7 +4,8 @@ from collections.abc import Iterator
 
 import pytest
 
-from app.main import app, get_injection_screen
+from app.daily_cap import DailyCounter
+from app.main import app, get_daily_counter, get_injection_screen
 from tests.fake_screen import FakeScreen
 
 
@@ -15,3 +16,12 @@ def screen() -> Iterator[FakeScreen]:
     app.dependency_overrides[get_injection_screen] = lambda: fake
     yield fake
     app.dependency_overrides.pop(get_injection_screen, None)
+
+
+@pytest.fixture(autouse=True)
+def daily_counter() -> Iterator[DailyCounter]:
+    """A fresh daily counter for each test, so no test uses up another's cap."""
+    fresh = DailyCounter()
+    app.dependency_overrides[get_daily_counter] = lambda: fresh
+    yield fresh
+    app.dependency_overrides.pop(get_daily_counter, None)

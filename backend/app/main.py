@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterable, AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
@@ -5,15 +6,18 @@ from typing import Annotated, Literal
 import httpx2
 from fastapi import Depends, FastAPI, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.analyst import BoardState, ChatMessage, SportFocus, stream_reply
 from app.config import SettingsDep
+from app.daily_cap import DAILY_LIMIT_REACHED, DailyCounter
 from app.events import AnalystEvent, BlockedEvent
 from app.injection_screen import InjectionScreen, OpenRouterScreen
 from app.input_guard import guard_request
 from app.model_provider import ModelProvider
 from app.openrouter import OpenRouterProvider
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -31,18 +35,22 @@ app = FastAPI(title="Sports Insight Bot API", lifespan=lifespan)
 
 class Health(BaseModel):
     status: Literal["ok"]
-    model: str
 
 
 @app.get("/api/health")
-def health(settings: SettingsDep) -> Health:
-    return Health(status="ok", model=settings.openrouter_model)
+def health() -> Health:
+    # Only the status: the model name and other settings stay private.
+    return Health(status="ok")
 
 
 class ChatRequest(BaseModel):
     """The recent Messages of one Chat, oldest first, ending with the Visitor's."""
 
-    messages: Annotated[list[ChatMessage], Field(min_length=1)]
+    # Unknown fields are refused (422), not ignored.
+    model_config = ConfigDict(extra="forbid")
+
+    # The page sends at most MAX_HISTORY (20) Messages; 40 leaves room and stops abuse.
+    messages: Annotated[list[ChatMessage], Field(min_length=1, max_length=40)]
     sport_focus: SportFocus = Field(default_factory=SportFocus)
     # Sent with "Ask the Analyst about this field": the Board as it now stands.
     board: BoardState | None = None
@@ -63,6 +71,16 @@ def get_model_provider(request: Request, settings: SettingsDep) -> ModelProvider
 
 
 ModelProviderDep = Annotated[ModelProvider, Depends(get_model_provider)]
+
+# One counter for the life of this process (per warm instance on Vercel).
+daily_counter = DailyCounter()
+
+
+def get_daily_counter() -> DailyCounter:
+    return daily_counter
+
+
+DailyCounterDep = Annotated[DailyCounter, Depends(get_daily_counter)]
 
 
 def get_injection_screen(request: Request, settings: SettingsDep) -> InjectionScreen:
@@ -85,7 +103,14 @@ async def chat(
     chat_request: ChatRequest,
     provider: ModelProviderDep,
     screen: InjectionScreenDep,
+    settings: SettingsDep,
+    counter: DailyCounterDep,
 ) -> AsyncIterable[ServerSentEvent]:
+    # First, before any model call: the daily cap on the whole bill.
+    if not counter.take(settings.daily_chat_limit):
+        logger.warning("Daily chat limit reached (%d)", settings.daily_chat_limit)
+        yield _sse(DAILY_LIMIT_REACHED)
+        return
     refused = await guard_request(chat_request.messages, screen)
     if refused:
         yield _sse(refused)

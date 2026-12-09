@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import aclosing
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.events import (
     AnalystEvent,
@@ -97,6 +97,8 @@ Sport = Literal["cricket", "football", "basketball", "tennis", "other"]
 class SportFocus(BaseModel):
     """The sport, and optionally the team, that a Chat is about."""
 
+    model_config = ConfigDict(extra="forbid")
+
     sport: Sport = "cricket"
     # A name only: one line, no control characters.
     team: Annotated[str, Field(max_length=60, pattern=r"^[^\x00-\x1f\x7f]*$")] = ""
@@ -105,12 +107,16 @@ class SportFocus(BaseModel):
 class ImageAttachment(BaseModel):
     """One image of a Visitor Message: base64 bytes and their real MIME type."""
 
+    model_config = ConfigDict(extra="forbid")
+
     media_type: Literal["image/jpeg", "image/png", "image/webp"]
     data: str
 
 
 class VisitorMessage(BaseModel):
     """A Message from the Visitor: text, images, or both."""
+
+    model_config = ConfigDict(extra="forbid")
 
     role: Literal["visitor"]
     # The length limit (2,000 characters) and the image limits are checked by
@@ -128,6 +134,8 @@ class VisitorMessage(BaseModel):
 class AnalystMessage(BaseModel):
     """An earlier reply of the Analyst, sent back as history."""
 
+    model_config = ConfigDict(extra="forbid")
+
     role: Literal["analyst"]
     # Replies are capped at MAX_REPLY_TOKENS (1,500 tokens, about 6,000
     # characters), so this limit only stops abuse.
@@ -141,6 +149,8 @@ ChatMessage = Annotated[VisitorMessage | AnalystMessage, Field(discriminator="ro
 class BoardState(BaseModel):
     """What the Visitor's Board shows when they ask the Analyst about it:
     a Field placement or a Wagon wheel (exactly one)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     field: FieldPlacement | None = None
     wheel: WagonWheel | None = None

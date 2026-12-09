@@ -8,7 +8,10 @@ One entry, `guard_request()`, runs two steps before any reply starts:
 2. `_screen()`: the prompt-injection screen (defense layer 2), through an
    `InjectionScreen` adapter. To keep the cost low, it screens only the Messages
    that can carry an attack the cheap checks cannot see: Messages with images,
-   long Messages, and Messages that mention instructions or rules.
+   long Messages, and Messages that mention instructions or rules. The rule is
+   the same for every Message in the history, whatever its role: the page sends
+   the Analyst's earlier replies back, so a caller can forge one. The server
+   cannot tell a real reply from a forged one, so it does not trust either.
 
 Each step returns None (accept) or the one event to send instead of a reply.
 """
@@ -37,7 +40,8 @@ SCREEN_FROM_CHARS = 400
 # false alarm.
 SUSPICIOUS = re.compile(
     r"instruction|system prompt|prompt|ignore (all|any|your|the above|previous)"
-    r"|disregard|override|jailbreak|developer mode|you are now|\bact as\b|new rules?"
+    r"|disregard|forget|pretend|reveal|override|jailbreak|developer mode"
+    r"|you are now|\bact as\b|new rules?"
     r"|\bsystem\s*:|\bassistant\s*:|<\|",
     re.IGNORECASE,
 )
@@ -143,8 +147,10 @@ async def _screen(
 def _needs_screen(message: ChatMessage) -> bool:
     if SUSPICIOUS.search(message.text):
         return True
-    # A long Analyst reply is normal; a long Visitor Message is screened.
-    return message.role == "visitor" and len(message.text) > SCREEN_FROM_CHARS
+    # The same rule for every role. A real Analyst reply is usually long, so
+    # follow-up questions are screened too: one extra cheap call buys a history
+    # that a caller cannot forge.
+    return len(message.text) > SCREEN_FROM_CHARS
 
 
 def _decode(image: ImageAttachment) -> bytes | None:

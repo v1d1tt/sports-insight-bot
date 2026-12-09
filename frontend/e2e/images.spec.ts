@@ -57,7 +57,8 @@ async function makeImage(page: Page, name: string, spec: ImageSpec): Promise<Fil
 /** The width and height of a base64 image, as the browser decodes it. */
 function sizeOf(page: Page, image: SentImage) {
   return page.evaluate(async ({ media_type, data }) => {
-    const blob = await (await fetch(`data:${media_type};base64,${data}`)).blob()
+    // atob, not fetch(data:...): the page's CSP (connect-src 'self') refuses fetching data: URLs.
+    const blob = new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: media_type })
     const bitmap = await createImageBitmap(blob)
     return [bitmap.width, bitmap.height]
   }, image)
