@@ -40,6 +40,15 @@ export type StreamOptions = {
 const RATE_LIMIT_BLOCK_MS = 60 * 60 * 1000
 const RATE_LIMIT_KEY = 'sports-insight-bot:rate-limited-until'
 
+// The server pings a reply stream every 15 seconds (FastAPI), so 45 seconds
+// with no bytes means the connection is dead. Pings with no event for 2 minutes
+// mean the model is stuck.
+const NO_BYTES_MS = 45_000
+const NO_EVENT_MS = 120_000
+// The reply starts only after the upload, so images on a slow connection get
+// extra time: this assumes at least 20 KB per second.
+const UPLOAD_BYTES_PER_MS = 20
+
 const NETWORK_FAILURE: StreamResult = {
   status: 'failed',
   message: 'Could not reach the Analyst. Check your connection and try again.',
@@ -48,6 +57,18 @@ const NETWORK_FAILURE: StreamResult = {
 const SERVER_FAILURE: StreamResult = {
   status: 'failed',
   message: 'The Analyst could not answer just now. Please try again.',
+  retryable: true,
+}
+const WRONG_TYPE: StreamResult = {
+  status: 'failed',
+  message:
+    'Could not reach the Analyst. Your network may need you to sign in first. ' +
+    'Check your connection and try again.',
+  retryable: true,
+}
+const TIMED_OUT: StreamResult = {
+  status: 'failed',
+  message: 'The Analyst took too long to answer. Check your connection and try again.',
   retryable: true,
 }
 const TOO_LARGE: StreamResult = {
@@ -72,45 +93,86 @@ export async function streamReply(
     ...(board ? { board } : {}),
   }
 
-  let response: Response
-  try {
-    response = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal,
-    })
-  } catch {
-    return signal?.aborted ? { status: 'stopped' } : NETWORK_FAILURE
-  }
-  if (response.status === 429) return { status: 'rate-limited', retryAt: rateLimitEnd() }
-  // Vercel (or our server) refused a body over 4.5 MB before any reply began.
-  if (response.status === 413) return TOO_LARGE
-  if (!response.ok || !response.body) return SERVER_FAILURE
+  const payload = JSON.stringify(body)
 
-  // bytes → text → server-sent events ({ event, data })
-  const reader = response.body
-    .pipeThrough(new TextDecoderStream())
-    .pipeThrough(new EventSourceParserStream())
-    .getReader()
-  try {
-    for (;;) {
-      const { done, value: event } = await reader.read()
-      if (done) break
-      const data = JSON.parse(event.data)
-      if (event.event === 'text') onText(data.text)
-      else if (event.event === 'field_placement') onFieldPlacement?.(data.field)
-      else if (event.event === 'done') return { status: 'done' }
-      else if (event.event === 'blocked') return { status: 'blocked', reason: data.reason }
-      else if (event.event === 'error') {
-        return { status: 'failed', message: data.message, retryable: data.retryable }
-      }
-      // Other event names are for later features; ignore them.
-    }
-  } catch {
-    // An aborted fetch errors the body stream; anything else is a broken stream.
+  // `request` ends the fetch for the Visitor's Stop and for the two time limits.
+  const request = new AbortController()
+  signal?.addEventListener('abort', () => request.abort())
+  let timedOut = false
+  const giveUp = () => {
+    timedOut = true
+    request.abort()
   }
-  return signal?.aborted ? { status: 'stopped' } : DROPPED
+  let noBytes = setTimeout(giveUp, NO_BYTES_MS + payload.length / UPLOAD_BYTES_PER_MS)
+  let noEvent: ReturnType<typeof setTimeout> | undefined
+  const restartNoBytes = () => {
+    clearTimeout(noBytes)
+    noBytes = setTimeout(giveUp, NO_BYTES_MS)
+  }
+  const restartNoEvent = () => {
+    clearTimeout(noEvent)
+    noEvent = setTimeout(giveUp, NO_EVENT_MS)
+  }
+  const ended = (otherwise: StreamResult): StreamResult =>
+    signal?.aborted ? { status: 'stopped' } : timedOut ? TIMED_OUT : otherwise
+
+  try {
+    let response: Response
+    try {
+      response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: payload,
+        signal: request.signal,
+      })
+    } catch {
+      return ended(NETWORK_FAILURE)
+    }
+    if (response.status === 429) return { status: 'rate-limited', retryAt: rateLimitEnd() }
+    // Vercel (or our server) refused a body over 4.5 MB before any reply began.
+    if (response.status === 413) return TOO_LARGE
+    if (!response.ok || !response.body) return SERVER_FAILURE
+    // A Wi-Fi sign-in page can answer 200 in place of the API.
+    if (!response.headers.get('content-type')?.startsWith('text/event-stream')) return WRONG_TYPE
+
+    restartNoBytes()
+    restartNoEvent()
+    // bytes → text → server-sent events ({ event, data })
+    const reader = response.body
+      .pipeThrough(
+        new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+          transform(chunk, controller) {
+            restartNoBytes()
+            controller.enqueue(chunk)
+          },
+        }),
+      )
+      .pipeThrough(new TextDecoderStream())
+      .pipeThrough(new EventSourceParserStream())
+      .getReader()
+    try {
+      for (;;) {
+        const { done, value: event } = await reader.read()
+        if (done) break
+        restartNoEvent()
+        const data = JSON.parse(event.data)
+        if (event.event === 'text') onText(data.text)
+        else if (event.event === 'field_placement') onFieldPlacement?.(data.field)
+        else if (event.event === 'done') return { status: 'done' }
+        else if (event.event === 'blocked') return { status: 'blocked', reason: data.reason }
+        else if (event.event === 'error') {
+          return { status: 'failed', message: data.message, retryable: data.retryable }
+        }
+        // Other event names are for later features; ignore them.
+      }
+    } catch {
+      // An aborted fetch errors the body stream; anything else is a broken stream.
+    }
+    return ended(DROPPED)
+  } finally {
+    clearTimeout(noBytes)
+    clearTimeout(noEvent)
+  }
 }
 
 /**

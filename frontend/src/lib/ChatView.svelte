@@ -180,6 +180,20 @@
         Please try again after {clockTime(session.reply.retryAt)}.
       </p>
     </div>
+  {:else if session.chatDeleted && !session.currentChatId}
+    <div class="notice" role="alert" in:fly={{ y: 6, duration: duration(200) }}>
+      <IconAlertTriangle size={20} stroke={1.75} aria-hidden="true" />
+      <p>That Chat was deleted. Start a new one here, or pick another from the list.</p>
+    </div>
+  {:else if session.reply.status === 'idle' && session.unanswered}
+    <div class="notice" role="status" in:fly={{ y: 6, duration: duration(200) }}>
+      <IconAlertTriangle size={20} stroke={1.75} aria-hidden="true" />
+      <p>This Message has no reply yet.</p>
+      <button type="button" class="btn" onclick={() => session.retry()}>
+        <IconRefresh size={18} stroke={1.75} aria-hidden="true" />
+        Retry
+      </button>
+    </div>
   {/if}
 
   <Composer {session} bind:text />

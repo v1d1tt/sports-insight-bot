@@ -97,3 +97,31 @@ test('a Visitor question about the Board carries its field or Wagon wheel; other
   expect(boardOf({ ...base, role: 'analyst', field })).toBeUndefined()
   expect(boardOf({ ...base, role: 'visitor' })).toBeUndefined()
 })
+
+test('two Retry calls at once send one request and keep one reply', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
+  const session = new ChatSession(freshStore())
+  await session.send('Best ball at the death?')
+  const fetch = mockDoneReply()
+
+  await Promise.all([session.retry(), session.retry()])
+
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+test('opening a Chat that was deleted elsewhere gives a new Chat and says so', async () => {
+  mockDoneReply()
+  const store = await freshStore()
+  const session = new ChatSession(Promise.resolve(store))
+  await session.load()
+  await session.send('Where for the sweep?')
+  const id = session.currentChatId!
+  await store.deleteChat(id) // another tab
+
+  await session.openChat(id)
+
+  expect(session.chatDeleted).toBe(true)
+  expect(session.currentChatId).toBeNull()
+  expect(session.chats).toEqual([])
+  expect(session.messages).toEqual([])
+})

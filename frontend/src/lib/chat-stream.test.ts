@@ -243,3 +243,109 @@ test('sends the Board state when the Visitor asks about a field', async () => {
 
   expect(JSON.parse(String(fetch.mock.calls[0][1].body)).board).toEqual({ field })
 })
+
+// Time limits and the response type (docs/testing/bad-network.md, cases 3 and 4).
+
+/** A reply stream the test feeds by hand; aborting the request errors it, like fetch. */
+function openStream() {
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({ start: (c) => (controller = c) })
+  const fetch = mockFetch((init) => {
+    init.signal?.addEventListener('abort', () =>
+      controller.error(new DOMException('The user aborted a request.', 'AbortError')),
+    )
+    return new Response(body, { headers: { 'content-type': 'text/event-stream' } })
+  })
+  const write = (chunk: string) => controller.enqueue(encoder.encode(chunk))
+  const close = () => controller.close()
+  return { fetch, write, close }
+}
+
+const TOO_SLOW = {
+  status: 'failed',
+  message: 'The Analyst took too long to answer. Check your connection and try again.',
+  retryable: true,
+}
+
+test('a 200 reply that is not an event stream says the network may need a sign-in', async () => {
+  mockFetch(() => new Response('<h1>Please sign in</h1>', { headers: { 'content-type': 'text/html' } }))
+
+  const result = await streamReply(question, { onText: () => {} })
+
+  expect(result).toEqual({
+    status: 'failed',
+    message:
+      'Could not reach the Analyst. Your network may need you to sign in first. ' +
+      'Check your connection and try again.',
+    retryable: true,
+  })
+})
+
+test('45 seconds with no bytes at all ends the reply', async () => {
+  vi.useFakeTimers()
+  const stream = openStream()
+  const pieces: string[] = []
+  const result = streamReply(question, { onText: (text) => pieces.push(text) })
+  await vi.advanceTimersByTimeAsync(0)
+  stream.write('event: text\ndata: {"text": "Half "}\n\n')
+
+  await vi.advanceTimersByTimeAsync(45_000)
+
+  expect(await result).toEqual(TOO_SLOW)
+  expect(pieces).toEqual(['Half '])
+})
+
+test('keep-alive pings keep a slow reply open', async () => {
+  vi.useFakeTimers()
+  const stream = openStream()
+  const result = streamReply(question, { onText: () => {} })
+  await vi.advanceTimersByTimeAsync(0)
+
+  for (let ping = 0; ping < 6; ping++) {
+    await vi.advanceTimersByTimeAsync(15_000)
+    stream.write(': ping\n\n')
+  }
+  stream.write('event: done\ndata: {}\n\n')
+  stream.close()
+
+  expect(await result).toEqual({ status: 'done' })
+})
+
+test('2 minutes of pings with no event ends the reply', async () => {
+  vi.useFakeTimers()
+  const stream = openStream()
+  const result = streamReply(question, { onText: () => {} })
+  await vi.advanceTimersByTimeAsync(0)
+
+  for (let ping = 0; ping < 7; ping++) {
+    await vi.advanceTimersByTimeAsync(15_000)
+    stream.write(': ping\n\n')
+  }
+  await vi.advanceTimersByTimeAsync(15_000)
+
+  expect(await result).toEqual(TOO_SLOW)
+})
+
+test('a slow upload of images is not timed out as a silent server', async () => {
+  vi.useFakeTimers()
+  mockFetch(
+    () =>
+      new Promise((resolve) =>
+        setTimeout(
+          () =>
+            resolve(
+              new Response('event: done\ndata: {}\n\n', {
+                headers: { 'content-type': 'text/event-stream' },
+              }),
+            ),
+          90_000,
+        ),
+      ),
+  )
+  const image = { mediaType: 'image/png', data: 'A'.repeat(2_000_000) } as const
+
+  const result = streamReply([{ role: 'visitor', text: 'Read this', images: [image] }], { onText: () => {} })
+  await vi.advanceTimersByTimeAsync(90_000)
+
+  expect(await result).toEqual({ status: 'done' })
+})
