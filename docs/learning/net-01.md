@@ -18,6 +18,8 @@
 
 **Unanswered Message.** `ChatSession.unanswered` is derived from the saved Messages: the last one sent is the Visitor's. It needs no new stored state, so it is right after a reload too.
 
+**Search Console tag.** The `google-site-verification` tag in `index.html` proves that the owner controls the site. It is public, not a secret. Keep it: Google checks it again from time to time.
+
 **Search files.** Vite copies `frontend/public/` into the build as it is. The host serves `robots.txt`, `sitemap.xml` and `og.png` as files; there is no catch-all page rewrite that could hide them.
 
 ## Libraries and versions
