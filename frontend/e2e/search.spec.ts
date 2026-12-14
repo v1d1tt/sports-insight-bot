@@ -19,6 +19,7 @@ test('the served HTML has a title, a description, Open Graph tags and real text'
   expect(html).toContain(`<meta property="og:image" content="${SITE}/og.png" />`)
   expect(html).toContain(`<link rel="canonical" href="${SITE}/" />`)
   expect(html).not.toContain('noindex')
+  expect(html).toContain('<meta name="google-site-verification"')
   expect(html).toMatch(/<h1[^>]*>Sports Insight Bot<\/h1>/)
   expect(html).toContain('A cricket-first sports analyst you chat with.')
 })
