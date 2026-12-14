@@ -44,6 +44,8 @@ The old version (vanilla HTML/JS with a FastAPI server on Render, from January 2
 | Chats | Start a new Chat without a reload, see your Chats (titled from their first Message), open, rename and delete them. They live in your browser's IndexedDB, survive a reload, and no other Visitor can see them. |
 | API | `POST /api/chat` takes `messages` (each `{role, text, images?}`, an image is `{media_type, data}` in base64) `sport_focus` (`{sport, team}`) and an optional `board`: exactly one of `{field}` (the Field placement the Visitor asks about) or `{wheel}` (a Wagon wheel: `batter_hand` and `shots`), checked like a tool call, 422 if badly shaped or if it has an unknown field (at most 40 `messages`), and streams server-sent events: `text`, at most one `field_placement` (`{field}`: a checked Field placement), then `done` or `error` (`code`, `message`, `retryable`). A request the input guard refuses gets one `error` or one `blocked` (`{reason}`) event and nothing else. `GET /api/health` returns only `{"status": "ok"}`. `OPENROUTER_MODEL` sets the model (default `google/gemma-4-26b-a4b-it`). Every route is listed in [docs/security/endpoints.md](docs/security/endpoints.md). |
 | Robustness | Each flow is one explicit state machine with its transitions written above its type: the reply (`ReplyState`), the Chat list (loading, ready, failed), image prep, voice input (`VoiceState`), the Board drag and Wagon wheel Shot entry. A quick second Enter cannot send twice, a browser that cannot save a Chat ends in a clear message instead of a stuck "thinking" line, two quick pastes still keep the 4-image limit, and words heard after Send do not come back into the Message box. State diagrams: [docs/learning/09-quality-pass.md](docs/learning/09-quality-pass.md). |
+| Bad network | The page shape and its text show before the script arrives, with a Reload link if it never does. A reply ends with Retry after 45 seconds of silence from the server, or 2 minutes with no progress. A Wi-Fi sign-in page is recognised. A Message that got no reply can be retried, also after a reload. The 11 cases and their tests: [docs/testing/bad-network.md](docs/testing/bad-network.md). |
+| Search | The served HTML has a title, a description, Open Graph tags with a preview image, and readable text without JavaScript. `/robots.txt` allows every crawler and names `/sitemap.xml`. No analytics. |
 | CI | Every push and pull request runs ruff, pytest, pip-audit, npm audit, svelte-check, Vitest and Playwright. `main` only accepts pull requests with a green check. |
 
 ## Limits and safety
@@ -121,7 +123,9 @@ One request, end to end:
 
 ```
 frontend/                 Svelte 5 + Vite + TypeScript page (static build)
-  src/app.css                    colours (light and dark), fonts, shared button styles, reduced motion
+  index.html                     the served page: search tags and a still copy shown until the script runs
+  public/                        served as they are: favicon, preview image, robots.txt, sitemap.xml
+  src/app.css                    colours (light and dark), fonts, shared button styles, reduced motion, the still page
   src/App.svelte                 header, layout, phone drawer
   src/lib/ChatView.svelte        Sport focus, the ruled Message log, thinking and streaming states, errors
   src/lib/Board.svelte           the Board: draws a Field placement (SVG); drag, keys, mirror, pickers, warnings, ask
@@ -215,7 +219,7 @@ npx playwright install chromium   # once, downloads the test browser
 npm run test:e2e                  # Playwright: builds the page and tests it in Chromium
 ```
 
-No test calls the network or needs a key. The voice tests use a fake speech recogniser, and Playwright tests run at phone width with touch (including a real touch drag on the Board through the Chrome DevTools Protocol). pytest replaces the model with a fake provider and the injection screen with a fake screen (and tests the real OpenRouter adapter and screen adapter against scripted responses). Vitest uses an in-memory IndexedDB. Playwright mocks every `/api` request; the streaming tests use a small local SSE server, and the image tests draw their own images in the browser (no image files in the repo). CI runs all of these on every push and pull request ([workflow](.github/workflows/ci.yml)).
+No test calls the network or needs a key. The bad-network cases are in `e2e/network.spec.ts` and the search files in `e2e/search.spec.ts`. The voice tests use a fake speech recogniser, and Playwright tests run at phone width with touch (including a real touch drag on the Board through the Chrome DevTools Protocol). pytest replaces the model with a fake provider and the injection screen with a fake screen (and tests the real OpenRouter adapter and screen adapter against scripted responses). Vitest uses an in-memory IndexedDB. Playwright mocks every `/api` request; the streaming tests use a small local SSE server, and the image tests draw their own images in the browser (no image files in the repo). CI runs all of these on every push and pull request ([workflow](.github/workflows/ci.yml)).
 
 ## Deploy
 
@@ -250,6 +254,7 @@ Vercel builds from GitHub. Each pull request gets a preview URL, and `main` goes
 - **Domain terms:** [GLOSSARY.md](GLOSSARY.md) (Visitor, Analyst, Chat, Board, Field placement, Wagon wheel, ...).
 - **Decisions (ADRs):** [0001 Chats live only in the browser](docs/adr/0001-chats-live-only-in-the-browser.md) · [0002 Vercel for both the page and the API](docs/adr/0002-vercel-for-both-frontend-and-api.md) (and why not the usual default without a reason) · [0003 One shared source for the Fielding restrictions](docs/adr/0003-one-shared-source-for-fielding-restrictions.md)
 - **Security:** [endpoint table](docs/security/endpoints.md): every route, who may call it, its limits and the tests that prove them.
+- **Bad network:** [the 11 cases](docs/testing/bad-network.md), what failed, the fix and the test for each.
 - **Model choice:** [docs/model-eval](docs/model-eval/README.md): 6 models, 10 text questions, 5 images, 2 field-JSON tasks, graded by hand, with cost.
 - **Learning notes** (what each slice built, how the code flows, why each library, interview questions):
 
@@ -266,6 +271,7 @@ Vercel builds from GitHub. Each pull request gets a preview URL, and `main` goes
   | 09 | [Quality pass: state machines, architecture, review](docs/learning/09-quality-pass.md) |
   | 10 | [Launch: README, demo video, old deploys](docs/learning/10-launch.md) |
   | sec-01 | [Security audit fixes](docs/learning/sec-01-audit-fixes.md) |
+  | net-01 | [Bad network and search](docs/learning/net-01.md) |
 
 ## Author
 

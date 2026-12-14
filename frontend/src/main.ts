@@ -3,9 +3,11 @@ import './app.css'
 import App from './App.svelte'
 import { installTooltips } from './lib/tooltips'
 
-const app = mount(App, {
-  target: document.getElementById('app')!,
-})
+// index.html holds a still copy of the page (shown while this script loads).
+// mount() adds to the target, so remove that copy first.
+const target = document.getElementById('app')!
+target.replaceChildren()
+const app = mount(App, { target })
 
 // A fast tooltip on every icon button (hover and keyboard focus).
 installTooltips()

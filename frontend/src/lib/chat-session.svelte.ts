@@ -78,7 +78,14 @@ export class ChatSession {
   /** Why some attached files were left out, or null. */
   attachError = $state<string | null>(null)
 
+  /** The open Chat was deleted in another tab (shown until a Chat starts). */
+  chatDeleted = $state(false)
+
   busy = $derived(this.reply.status === 'thinking' || this.reply.status === 'streaming')
+  /** The last Message sent has no reply: the connection failed before a reload, or Stop. */
+  unanswered = $derived(
+    this.messages.findLast((m) => m.text || m.images?.length)?.role === 'visitor',
+  )
 
   #store: Promise<ChatStore>
   #resize: ((file: File) => Promise<MessageImage>) | undefined
@@ -118,7 +125,17 @@ export class ChatSession {
     this.sportFocus = sportFocusOf(this.chats.find((chat) => chat.id === id))
     this.#clearDraftMessage()
     this.#clearReply()
-    this.messages = await (await this.#store).getMessages(id)
+    const store = await this.#store
+    const chats = await store.listChats()
+    if (this.currentChatId !== id) return // the Visitor has moved on
+    // Another tab can delete a Chat that this list still shows.
+    if (!chats.some((chat) => chat.id === id)) {
+      this.chats = chats
+      this.newChat()
+      this.chatDeleted = true
+      return
+    }
+    this.messages = await store.getMessages(id)
   }
 
   /** Change the Sport focus; an existing Chat saves it at once. */
@@ -215,7 +232,9 @@ export class ChatSession {
 
   /** Ask again for a reply to the last Message, after a failure. */
   async retry() {
-    if (this.currentChatId && !this.busy) await this.#reply(this.currentChatId)
+    if (!this.currentChatId || this.busy) return
+    this.reply = { status: 'thinking' } // busy at once, so a second call does nothing
+    await this.#reply(this.currentChatId)
   }
 
   /** "Edit Message" after a block: close the notice and give back the blocked text. */
@@ -322,6 +341,7 @@ export class ChatSession {
   }
 
   #clearReply() {
+    this.chatDeleted = false
     this.draft = ''
     this.draftField = null
     this.reply = IDLE

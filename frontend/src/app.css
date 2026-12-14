@@ -221,3 +221,80 @@ a {
     animation: none;
   }
 }
+
+/*
+ * The still page in index.html: it shows while the script loads (on a slow
+ * network, or if the script never arrives) and is what search engines read
+ * first. main.ts removes it.
+ */
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+/* The same title and double rule as App.svelte's header. */
+.shell header {
+  position: relative;
+  padding: 0.625rem 1rem 0.875rem;
+}
+
+.shell header::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 5px;
+  border-top: 2px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+}
+
+.shell h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.625rem;
+  line-height: 2.5rem;
+  text-transform: uppercase;
+}
+
+.shell main {
+  flex: 1;
+  width: 100%;
+  max-width: 46rem;
+  padding: var(--line) 1rem;
+}
+
+.shell .lead {
+  margin: 0 0 var(--line);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(2.5rem, 6vw, 3rem);
+  line-height: calc(2 * var(--line));
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.shell p {
+  margin: 0 0 var(--line);
+}
+
+/* Where the Message box will be. */
+.shell .box {
+  height: 7rem;
+  margin: 0.75rem 1rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  background: var(--paper-raised);
+}
+
+/* Appears after 10 seconds, for a script that never arrives. No script needed. */
+.shell .stuck {
+  visibility: hidden;
+  animation: show 1ms linear 10s forwards;
+}
+
+@keyframes show {
+  to {
+    visibility: visible;
+  }
+}

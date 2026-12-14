@@ -37,6 +37,22 @@ async function addShot(page: Page, wheel: Locator, point: { x: number; y: number
 const area = (wheel: Locator, name: string) =>
   wheel.getByRole('list', { name: 'Runs by area' }).getByRole('listitem').filter({ hasText: name })
 
+/** How many Shots the browser has saved. The page changes a moment before the save ends. */
+const savedShots = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const open = indexedDB.open('sports-insight-bot')
+        open.onsuccess = () => {
+          const all = open.result.transaction('messages').objectStore('messages').getAll()
+          all.onsuccess = () => {
+            resolve(all.result[0].wheel.shots.length)
+            open.result.close()
+          }
+        }
+      }),
+  )
+
 test('add three Shots by tap, undo one: the totals by area follow, and the Wagon wheel survives a reload', async ({
   page,
 }) => {
@@ -57,6 +73,7 @@ test('add three Shots by tap, undo one: the totals by area follow, and the Wagon
   await expect(area(wheel, 'Long on')).toContainText('6')
   await expect(area(wheel, 'Square leg')).toContainText('0')
 
+  await expect.poll(() => savedShots(page)).toBe(2) // reload only after the save
   await page.reload()
   await page.getByRole('navigation', { name: 'Chats' }).getByRole('button', { name: 'Wagon wheel', exact: true }).click()
   const saved = page.getByRole('log', { name: 'Messages' }).getByRole('figure', { name: 'Wagon wheel' })

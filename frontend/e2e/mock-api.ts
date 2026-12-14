@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
 
-/** One server-sent event, sent after an optional pause. */
+/** One server-sent event, sent after an optional pause. The event 'drop' cuts the connection. */
 export type SseStep = { event: string; data: unknown; delayMs?: number }
 
 export const ok = (text: string): SseStep[] => [
@@ -56,6 +56,7 @@ export async function startSseServer(steps: SseStep[]) {
     for (const step of steps) {
       if (step.delayMs) await new Promise((resolve) => setTimeout(resolve, step.delayMs))
       if (response.destroyed) return // the page stopped the request
+      if (step.event === 'drop') return response.destroy()
       response.write(sseBody([step]))
     }
     response.end()

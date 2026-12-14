@@ -4,10 +4,54 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sports Insight Bot</title>
+    <title>Sports Insight Bot: cricket analysis and field placements</title>
+    <meta
+      name="description"
+      content="Ask a cricket-first sports analyst about a match, a field or a player, and see field placements on an interactive Ground. No sign-up."
+    />
+    <link rel="canonical" href="https://sports-insight-bot.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Sports Insight Bot" />
+    <meta
+      property="og:title"
+      content="Sports Insight Bot: cricket analysis and field placements"
+    />
+    <meta
+      property="og:description"
+      content="Ask a cricket-first sports analyst about a match, a field or a player, and see field placements on an interactive Ground. No sign-up."
+    />
+    <meta property="og:url" content="https://sports-insight-bot.vercel.app/" />
+    <meta property="og:image" content="https://sports-insight-bot.vercel.app/og.png" />
+    <meta property="og:image:alt" content="Sports Insight Bot with an empty Chat and example questions" />
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <!-- Shown until the script runs, which replaces it (src/main.ts). Styles: src/app.css. -->
+      <div class="shell">
+        <header>
+          <h1>Sports Insight Bot</h1>
+        </header>
+        <main>
+          <p class="lead">Ask about a match, a field or a player.</p>
+          <p>
+            A cricket-first sports analyst you chat with. Ask for a field placement and it is drawn
+            on a cricket Ground, where you can drag the fielders. Attach a match screenshot, or ask
+            about football, basketball or tennis. No sign-up: your Chats stay in your own browser.
+          </p>
+          <noscript>
+            <p>This page needs JavaScript.</p>
+            <style>
+              .shell .wait {
+                display: none;
+              }
+            </style>
+          </noscript>
+          <p class="wait" role="status">Loading…</p>
+          <p class="wait stuck">Still loading? Check your connection. <a href="/">Reload</a></p>
+        </main>
+        <div class="box" aria-hidden="true"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
